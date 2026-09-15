@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RevisionConflictError, TaskStore } from './taskStore';
 
 const directories: string[] = [];
@@ -12,6 +12,7 @@ function createStore(): TaskStore {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
@@ -106,6 +107,8 @@ describe('TaskStore', () => {
   });
 
   it('creates the next occurrence when a recurring task is completed', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-10T03:00:00.000Z'));
     const store = createStore();
     store.load();
     const created = await store.createTask(0, {
@@ -131,6 +134,8 @@ describe('TaskStore', () => {
   });
 
   it('creates the next occurrence when a recurring reminder is notified even if it is not completed', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-10T03:00:00.000Z'));
     const store = createStore();
     store.load();
     const created = await store.createTask(0, {

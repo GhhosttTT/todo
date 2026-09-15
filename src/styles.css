@@ -101,14 +101,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   z-index: 24;
   right: 7px;
   bottom: 7px;
-  width: 16px;
-  height: 16px;
-  pointer-events: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
   opacity: .42;
+  background-color: transparent;
+  cursor: nwse-resize;
+  -webkit-app-region: no-drag;
   background:
     linear-gradient(135deg, transparent 0 52%, rgba(91, 98, 110, .9) 53% 57%, transparent 58%),
     linear-gradient(135deg, transparent 0 68%, rgba(91, 98, 110, .75) 69% 73%, transparent 74%),
     linear-gradient(135deg, transparent 0 84%, rgba(91, 98, 110, .58) 85% 89%, transparent 90%);
+}
+
+.resize-grip:hover {
+  opacity: .78;
 }
 
 .sidebar {

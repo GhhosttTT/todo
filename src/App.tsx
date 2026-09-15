@@ -23,7 +23,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shortcutFromKeyInput } from './domain/shortcut';
 import { filterTasks, getViewCounts, localDateKey } from './domain/tasks';
 import { recurrenceLabels } from './domain/recurrence';
@@ -89,6 +89,7 @@ function App() {
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [pendingLayoutMode, setPendingLayoutMode] = useState<LayoutMode | null>(null);
   const [notice, setNotice] = useState<{ text: string; kind: 'error' | 'info'; undoToken?: string } | null>(null);
+  const resizeFrame = useRef<number | null>(null);
   const activeTheme = snapshot?.settings.theme;
 
   useEffect(() => {
@@ -315,6 +316,41 @@ function App() {
     setComposerOpen(false);
     setSettingsOpen(false);
     await window.todo.setEditMode(false);
+  };
+
+  const startResize = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (!editing) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startWidth = window.innerWidth;
+    const startHeight = window.innerHeight;
+
+    const resizeTo = (clientX: number, clientY: number) => {
+      if (resizeFrame.current !== null) window.cancelAnimationFrame(resizeFrame.current);
+      resizeFrame.current = window.requestAnimationFrame(() => {
+        resizeFrame.current = null;
+        void window.todo.resizeWindow({
+          width: startWidth + clientX - startX,
+          height: startHeight + clientY - startY,
+        });
+      });
+    };
+    const onPointerMove = (moveEvent: PointerEvent) => resizeTo(moveEvent.clientX, moveEvent.clientY);
+    const onPointerUp = () => {
+      if (resizeFrame.current !== null) {
+        window.cancelAnimationFrame(resizeFrame.current);
+        resizeFrame.current = null;
+      }
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp, { once: true });
+    window.addEventListener('pointercancel', onPointerUp, { once: true });
   };
 
   useEffect(() => {
@@ -614,7 +650,7 @@ function App() {
         </div>
       )}
 
-      {editing && <div className="resize-grip" aria-hidden="true" />}
+      {editing && <button type="button" className="resize-grip" aria-label="拖拽调整窗口大小" onPointerDown={startResize} />}
     </div>
   );
 }

@@ -112,6 +112,7 @@ export interface TodoApi {
   setShortcutCapture(capturing: boolean): Promise<RuntimeStatus>;
   setEditMode(editing: boolean): Promise<RuntimeStatus>;
   retryDesktopBinding(): Promise<DesktopBindingStatus>;
+  resizeWindow(input: { width: number; height: number }): Promise<WindowBounds>;
   onSnapshotChanged(callback: (snapshot: AppSnapshot) => void): () => void;
   onEditModeChanged(callback: (runtime: RuntimeStatus) => void): () => void;
 }

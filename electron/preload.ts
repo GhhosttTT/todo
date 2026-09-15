@@ -13,6 +13,7 @@ const api: TodoApi = {
   setShortcutCapture: (capturing) => ipcRenderer.invoke('todo:set-shortcut-capture', capturing),
   setEditMode: (editing) => ipcRenderer.invoke('todo:set-edit-mode', editing),
   retryDesktopBinding: () => ipcRenderer.invoke('todo:retry-desktop-binding'),
+  resizeWindow: (input) => ipcRenderer.invoke('todo:resize-window', input),
   onSnapshotChanged: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, snapshot: AppSnapshot) => callback(snapshot);
     ipcRenderer.on('todo:snapshot-changed', listener);

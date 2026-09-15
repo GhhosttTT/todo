@@ -1,5 +1,6 @@
 import { app, BrowserWindow, screen } from 'electron';
 import { dimensionsForLayout, minDimensionsForLayout } from '../src/domain/layout';
+import { calculateSafeBounds } from '../src/domain/windowBounds';
 import type { DesktopBindingStatus, RuntimeStatus, WindowBounds, WindowMode, LayoutMode } from '../src/types';
 import { DesktopLayer } from './desktopLayer';
 
@@ -54,18 +55,14 @@ export class WindowController {
 
   safeBounds(bounds: WindowBounds, layoutMode = this.layoutMode): Electron.Rectangle {
     const displays = screen.getAllDisplays();
-    const preferred = bounds.displayId ? displays.find(({ id }) => String(id) === bounds.displayId) : undefined;
-    const target = preferred ?? screen.getDisplayMatching(bounds);
-    const area = target.workArea;
-    const minimum = minDimensionsForLayout(layoutMode);
-    const width = Math.min(Math.max(bounds.width, minimum.width), area.width);
-    const height = Math.min(Math.max(bounds.height, minimum.height), area.height);
-    return {
-      x: Math.min(Math.max(bounds.x, area.x), area.x + area.width - width),
-      y: Math.min(Math.max(bounds.y, area.y), area.y + area.height - height),
-      width,
-      height,
-    };
+    const primaryDisplay = screen.getPrimaryDisplay();
+    const safe = calculateSafeBounds({
+      bounds,
+      layoutMode,
+      displays: displays.map((display) => ({ id: String(display.id), workArea: display.workArea })),
+      primaryDisplay: { id: String(primaryDisplay.id), workArea: primaryDisplay.workArea },
+    });
+    return { x: safe.x, y: safe.y, width: safe.width, height: safe.height };
   }
 
   applyLayoutBounds(bounds: WindowBounds, layoutMode = this.layoutMode): Electron.Rectangle {
@@ -80,6 +77,22 @@ export class WindowController {
     const safe = this.safeBounds(this.currentBounds());
     this.window.setBounds(safe, true);
     return safe;
+  }
+
+  resizeForEditing(width: number, height: number): Electron.Rectangle {
+    if (this.mode !== 'editing' && this.mode !== 'entering-editing') return this.window.getBounds();
+    const bounds = this.window.getBounds();
+    const minimum = minDimensionsForLayout(this.layoutMode);
+    const display = screen.getDisplayMatching(bounds);
+    const next = this.safeBounds({
+      ...bounds,
+      width: Math.max(minimum.width, Math.round(width)),
+      height: Math.max(minimum.height, Math.round(height)),
+      displayId: String(display.id),
+      scaleFactor: display.scaleFactor,
+    });
+    this.window.setBounds(next, true);
+    return next;
   }
 
   currentBounds(): WindowBounds {

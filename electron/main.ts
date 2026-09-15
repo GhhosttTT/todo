@@ -40,6 +40,7 @@ let quitting = false;
 let activeShortcut: string | undefined;
 let suspendedShortcut: string | undefined;
 let boundsSaveTimer: NodeJS.Timeout | undefined;
+let displayChangeTimer: NodeJS.Timeout | undefined;
 let updateTrayMenu: (() => void) | undefined;
 
 const store = new TaskStore(paths.stateFile);
@@ -171,6 +172,15 @@ async function persistCurrentBounds(): Promise<void> {
   }
   const current = store.getSnapshot();
   const boundsKey = current.settings.layoutMode === 'compact' ? 'compactWindowBounds' : 'windowBounds';
+  await store.updateSettings(current.revision, { [boundsKey]: controller.currentBounds() });
+  broadcastSnapshot();
+}
+
+async function restoreVisibleBoundsForCurrentLayout(): Promise<void> {
+  if (!controller || !mainWindow) return;
+  const current = store.getSnapshot();
+  const boundsKey = current.settings.layoutMode === 'compact' ? 'compactWindowBounds' : 'windowBounds';
+  controller.applyLayoutBounds(current.settings[boundsKey], current.settings.layoutMode);
   await store.updateSettings(current.revision, { [boundsKey]: controller.currentBounds() });
   broadcastSnapshot();
 }
@@ -313,11 +323,20 @@ if (hasSingleInstanceLock) {
 
     app.on('second-instance', () => { void controller?.setEditing(true); });
     const handleDisplayChanged = () => {
-      if (runtime.windowMode === 'editing' || runtime.windowMode === 'entering-editing') {
-        controller?.ensureVisible();
-        return;
-      }
-      void controller?.startViewing();
+      if (displayChangeTimer) clearTimeout(displayChangeTimer);
+      displayChangeTimer = setTimeout(() => {
+        displayChangeTimer = undefined;
+        void (async () => {
+          try {
+            await restoreVisibleBoundsForCurrentLayout();
+            if (runtime.windowMode !== 'editing' && runtime.windowMode !== 'entering-editing') await controller?.startViewing();
+          } catch (error) {
+            runtime.persistenceError = error instanceof Error ? error.message : '显示器变化后窗口位置保存失败。';
+            runtime.hasUnpersistedChanges = true;
+            broadcastRuntime();
+          }
+        })();
+      }, 700);
     };
     screen.on('display-added', handleDisplayChanged);
     screen.on('display-removed', handleDisplayChanged);
@@ -331,6 +350,7 @@ if (hasSingleInstanceLock) {
 app.on('before-quit', () => { quitting = true; });
 app.on('will-quit', () => {
   if (boundsSaveTimer) clearTimeout(boundsSaveTimer);
+  if (displayChangeTimer) clearTimeout(displayChangeTimer);
   globalShortcut.unregisterAll();
   clearIpcHandlers();
   reminders?.clear();

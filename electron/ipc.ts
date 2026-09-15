@@ -103,12 +103,19 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   });
 
   ipcMain.handle('todo:retry-desktop-binding', () => deps.windowController.retryBinding());
+
+  ipcMain.handle('todo:resize-window', (_event, input) => {
+    const width = Number((input as { width?: unknown }).width);
+    const height = Number((input as { height?: unknown }).height);
+    if (!Number.isFinite(width) || !Number.isFinite(height)) throw new Error('窗口尺寸参数无效。');
+    return deps.windowController.resizeForEditing(width, height);
+  });
 }
 
 export function clearIpcHandlers(): void {
   for (const channel of [
     'todo:get-snapshot', 'todo:create-task', 'todo:update-task', 'todo:set-completed', 'todo:delete-task',
-    'todo:restore-task', 'todo:reorder-tasks', 'todo:update-settings', 'todo:set-shortcut-capture', 'todo:set-edit-mode', 'todo:retry-desktop-binding',
+    'todo:restore-task', 'todo:reorder-tasks', 'todo:update-settings', 'todo:set-shortcut-capture', 'todo:set-edit-mode', 'todo:retry-desktop-binding', 'todo:resize-window',
   ]) ipcMain.removeHandler(channel);
 }
 
