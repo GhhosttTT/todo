@@ -80,6 +80,35 @@ describe('TaskStore', () => {
     });
   });
 
+  it('rejects a concurrent stale edit without overwriting the first saved task', async () => {
+    const store = createStore();
+    const revision = store.load().revision;
+    const first = store.createTask(revision, { title: 'first' });
+    const second = store.createTask(revision, { title: 'stale' });
+
+    await expect(second).rejects.toBeInstanceOf(RevisionConflictError);
+    const saved = await first;
+    expect(saved.tasks.map(task => task.title)).toEqual(['first']);
+    const retried = await store.createTask(saved.revision, { title: 'retried' });
+    expect(retried.revision).toBe(revision + 2);
+    expect(new TaskStore(store.stateFile).load().tasks.map(task => task.title)).toEqual(['first', 'retried']);
+  });
+
+  it('records a background reminder after an already queued user edit', async () => {
+    const store = createStore();
+    store.load();
+    const remindAt = '2026-07-13T09:30:00.000Z';
+    const initial = await store.createTask(0, { title: 'reminder', remindAt });
+    const edit = store.createTask(initial.revision, { title: 'second task' });
+    const notify = store.markReminderNotified(initial.tasks[0].id, remindAt);
+
+    await edit;
+    const latest = await notify;
+    expect(latest.tasks.map(task => task.title)).toEqual(['reminder', 'second task']);
+    expect(latest.tasks[0].notifiedAt).toBeTruthy();
+    expect(new TaskStore(store.stateFile).load().revision).toBe(initial.revision + 2);
+  });
+
   it('persists mutations and reloads them', async () => {
     const store = createStore();
     store.load();

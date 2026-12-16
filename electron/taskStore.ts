@@ -269,7 +269,7 @@ export class TaskStore {
   private recoveryMessage?: string;
   private lockDescriptor?: number;
   private extraRootFields: Record<string, unknown> = {};
-  private saveQueue: Promise<void> = Promise.resolve();
+  private mutationQueue: Promise<void> = Promise.resolve();
 
   constructor(stateFile: string) {
     this.stateFile = stateFile;
@@ -348,16 +348,29 @@ export class TaskStore {
     this.recoveryMessage = message;
   }
 
-  async mutate(baseRevision: number, mutator: (draft: PersistedState) => void): Promise<StoreSnapshot> {
-    if (this.readOnly) throw new ReadOnlyStoreError(this.recoveryMessage);
-    if (baseRevision !== this.state.revision) throw new RevisionConflictError();
-    const draft = cloneState(this.state);
-    mutator(draft);
-    draft.revision += 1;
-    draft.schemaVersion = SCHEMA_VERSION;
-    await this.enqueueSave(draft);
-    this.state = draft;
-    return this.getSnapshot();
+  mutate(baseRevision: number, mutator: (draft: PersistedState) => void): Promise<StoreSnapshot> {
+    return this.enqueueMutation(baseRevision, mutator);
+  }
+
+  private enqueueMutation(
+    baseRevision: number | undefined,
+    mutator: (draft: PersistedState) => void,
+  ): Promise<StoreSnapshot> {
+    // Check the revision and clone inside the same queue as the disk write.
+    // Queuing only the write allows two callers to build from one revision.
+    const mutation = this.mutationQueue.then(() => {
+      if (this.readOnly) throw new ReadOnlyStoreError(this.recoveryMessage);
+      if (baseRevision !== undefined && baseRevision !== this.state.revision) throw new RevisionConflictError();
+      const draft = cloneState(this.state);
+      mutator(draft);
+      draft.revision += 1;
+      draft.schemaVersion = SCHEMA_VERSION;
+      this.writeAtomically({ ...this.extraRootFields, ...draft });
+      this.state = draft;
+      return this.getSnapshot();
+    });
+    this.mutationQueue = mutation.then(() => undefined, () => undefined);
+    return mutation;
   }
 
   createTask(baseRevision: number, input: { title: string; notes?: string; dueDate?: string | null; remindAt?: string | null; recurrence?: RecurrenceFrequency }): Promise<StoreSnapshot> {
@@ -449,7 +462,7 @@ export class TaskStore {
   }
 
   markReminderNotified(id: string, remindAt: string): Promise<StoreSnapshot> {
-    return this.mutate(this.state.revision, (draft) => {
+    return this.enqueueMutation(undefined, (draft) => {
       const task = draft.tasks.find((item) => item.id === id);
       if (!task || task.completedAt || task.remindAt !== remindAt || task.notifiedAt) return;
       task.notifiedAt = new Date().toISOString();
@@ -460,12 +473,6 @@ export class TaskStore {
 
   private result(): StoreLoadResult {
     return { ...this.getSnapshot(), readOnly: this.readOnly, recoveryMessage: this.recoveryMessage };
-  }
-
-  private enqueueSave(next: PersistedState): Promise<void> {
-    const save = this.saveQueue.then(() => this.writeAtomically({ ...this.extraRootFields, ...next }));
-    this.saveQueue = save.catch(() => undefined);
-    return save;
   }
 
   private writeAtomically(next: PersistedState): void {
