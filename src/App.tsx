@@ -77,6 +77,7 @@ function millisecondsUntilNextLocalDay(): number {
 
 function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
+  const [bootError, setBootError] = useState(false);
   const [todayKey, setTodayKey] = useState(localDateKey());
   const [query, setQuery] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
@@ -104,7 +105,7 @@ function App() {
     void window.todo.getSnapshot().then((value) => {
       if (active) acceptSnapshot(value);
     }).catch(() => {
-      if (active) setNotice({ text: '无法加载任务，请重启应用后重试。', kind: 'error' });
+      if (active) setBootError(true);
     });
     return () => { active = false; offSnapshot(); offRuntime(); };
   }, [acceptSnapshot]);
@@ -378,7 +379,9 @@ function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  if (!snapshot) return <div className="boot-state">正在打开 Todo...</div>;
+  if (!snapshot) return <div className="boot-state" role={bootError ? 'alert' : 'status'}>
+    {bootError ? '无法加载任务，请重启应用后重试。' : '正在打开 Todo...'}
+  </div>;
 
   const meta = viewMeta[view];
   const Icon = meta.icon;
