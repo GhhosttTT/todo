@@ -27,6 +27,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shortcutFromKeyInput } from './domain/shortcut';
 import { filterTasks, getViewCounts, localDateKey } from './domain/tasks';
 import { recurrenceLabels } from './domain/recurrence';
+import { preferLatestSnapshot } from './domain/snapshot';
 import type { AppSnapshot, LayoutMode, MutationResult, RecurrenceFrequency, Task, ViewId } from './types';
 
 const viewMeta = {
@@ -92,15 +93,26 @@ function App() {
   const resizeFrame = useRef<number | null>(null);
   const activeTheme = snapshot?.settings.theme;
 
-  useEffect(() => {
-    void window.todo.getSnapshot().then((value) => {
-      setSnapshot(value);
-      setShortcutDraft(value.settings.globalShortcut);
-    });
-    const offSnapshot = window.todo.onSnapshotChanged(setSnapshot);
-    const offRuntime = window.todo.onEditModeChanged((runtime) => setSnapshot((current) => current ? { ...current, runtime } : current));
-    return () => { offSnapshot(); offRuntime(); };
+  const acceptSnapshot = useCallback((value: AppSnapshot) => {
+    setSnapshot((current) => preferLatestSnapshot(current, value));
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const offSnapshot = window.todo.onSnapshotChanged(acceptSnapshot);
+    const offRuntime = window.todo.onEditModeChanged((runtime) => setSnapshot((current) => current ? { ...current, runtime } : current));
+    void window.todo.getSnapshot().then((value) => {
+      if (active) acceptSnapshot(value);
+    }).catch(() => {
+      if (active) setNotice({ text: '无法加载任务，请重启应用后重试。', kind: 'error' });
+    });
+    return () => { active = false; offSnapshot(); offRuntime(); };
+  }, [acceptSnapshot]);
+
+  const savedShortcut = snapshot?.settings.globalShortcut;
+  useEffect(() => {
+    if (savedShortcut) setShortcutDraft(savedShortcut);
+  }, [savedShortcut]);
 
   useEffect(() => {
     if (!activeTheme) return;
@@ -131,10 +143,10 @@ function App() {
   }, [notice]);
 
   const applyResult = useCallback((result: MutationResult) => {
-    setSnapshot(result.snapshot);
+    acceptSnapshot(result.snapshot);
     if (!result.ok) setNotice({ text: result.error ?? '操作失败。', kind: 'error' });
     return result.ok;
-  }, []);
+  }, [acceptSnapshot]);
 
   const editing = snapshot?.runtime.windowMode === 'editing' || snapshot?.runtime.windowMode === 'entering-editing';
   const view = snapshot?.settings.selectedView ?? 'all';
@@ -249,7 +261,7 @@ function App() {
     try {
       const latest = await window.todo.getSnapshot();
       if (latest.settings.layoutMode === layoutMode) {
-        setSnapshot(latest);
+        acceptSnapshot(latest);
         return;
       }
       applyResult(await window.todo.updateSettings({ settings: { layoutMode }, baseRevision: latest.revision }));
