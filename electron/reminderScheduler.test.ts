@@ -196,4 +196,21 @@ describe('ReminderScheduler', () => {
     expect(markReminderNotified).toHaveBeenCalledWith('reminder-task', '2026-07-21T02:00:01.000Z');
     expect(tasks.some((item) => item.id === 'next-reminder')).toBe(true);
   });
+
+  it('does not show the same reminder again when acknowledgement persistence fails', async () => {
+    const tasks = [task('2026-07-21T02:00:01.000Z')];
+    const markReminderNotified = vi.fn().mockRejectedValue(new Error('disk unavailable'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const scheduler = new ReminderScheduler({ getSnapshot: () => ({ tasks }), markReminderNotified } as never,
+      vi.fn(), vi.fn());
+
+    scheduler.scheduleAll();
+    await vi.advanceTimersByTimeAsync(1_000);
+    scheduler.scheduleAll();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(notificationMock.instances).toHaveLength(1);
+    expect(markReminderNotified).toHaveBeenCalledOnce();
+  });
+
 });

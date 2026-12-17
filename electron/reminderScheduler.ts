@@ -10,6 +10,7 @@ function shouldScheduleReminder(task: Task): task is Task & { remindAt: string }
 
 export class ReminderScheduler {
   private timers = new Map<string, NodeJS.Timeout>();
+  private delivered = new Map<string, string>();
   private activeNotifications = new Set<Notification>();
 
   constructor(
@@ -22,8 +23,13 @@ export class ReminderScheduler {
   scheduleAll(): void {
     this.clear();
     const now = Date.now();
-    for (const task of this.store.getSnapshot().tasks) {
-      if (!shouldScheduleReminder(task)) continue;
+    const tasks = this.store.getSnapshot().tasks;
+    const active = new Map(tasks.filter(shouldScheduleReminder).map((task) => [task.id, task.remindAt]));
+    for (const [id, remindAt] of this.delivered) {
+      if (active.get(id) !== remindAt) this.delivered.delete(id);
+    }
+    for (const task of tasks) {
+      if (!shouldScheduleReminder(task) || this.delivered.get(task.id) === task.remindAt) continue;
       const dueAt = Date.parse(task.remindAt);
       const delay = Math.max(0, dueAt - now);
       const timer = setTimeout(() => {
@@ -42,7 +48,7 @@ export class ReminderScheduler {
     this.timers.delete(id);
     const snapshot = this.store.getSnapshot();
     const task = snapshot.tasks.find((item) => item.id === id);
-    if (!task || !shouldScheduleReminder(task) || task.remindAt !== remindAt) return;
+    if (!task || !shouldScheduleReminder(task) || task.remindAt !== remindAt || this.delivered.get(id) === remindAt) return;
 
     const dueAt = Date.parse(task.remindAt);
     if (dueAt > Date.now()) {
@@ -63,6 +69,7 @@ export class ReminderScheduler {
     notification.on('click', this.onOpenTask);
     notification.on('close', () => this.activeNotifications.delete(notification));
     notification.show();
+    this.delivered.set(id, remindAt);
     this.activeNotifications.add(notification);
     if (timeoutType === 'custom') {
       const seconds = Math.min(300, Math.max(3, snapshot.settings?.notificationDurationSeconds ?? 12));
@@ -72,8 +79,15 @@ export class ReminderScheduler {
       }, seconds * 1000);
     }
 
-    await this.store.markReminderNotified(task.id, task.remindAt);
-    this.onChanged();
-    this.scheduleAll();
+    try {
+      await this.store.markReminderNotified(id, remindAt);
+      this.onChanged();
+    } catch (error) {
+      // The OS notification was already sent. Keep this occurrence suppressed
+      // in this process if its acknowledgement cannot be written to disk.
+      console.error('Could not save reminder acknowledgement.', error);
+    } finally {
+      this.scheduleAll();
+    }
   }
 }
